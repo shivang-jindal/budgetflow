@@ -80,6 +80,22 @@ export function addCategory(store: Store, name: string, now: Date): Category {
   return category;
 }
 
+/**
+ * Rename an envelope. Assignments and transactions reference the category by
+ * id, so history stays attached under the new name.
+ */
+export function renameCategory(store: Store, name: string, newName: string): Category {
+  const category = requireCategory(store, name);
+  const clean = newName.trim();
+  if (clean === '') throw new BudgetError('Category name cannot be empty.');
+  const clash = findCategory(store, clean);
+  if (clash && clash.id !== category.id) {
+    throw new BudgetError(`Category "${clash.name}" already exists.`);
+  }
+  category.name = clean;
+  return category;
+}
+
 export function assignAmount(store: Store, category: Category, amountMinor: number, month: string): Assignment {
   assertMonth(month);
   if (!Number.isInteger(amountMinor)) throw new BudgetError('Assigned amount must be a whole number of minor units.');
@@ -406,6 +422,8 @@ export function ageOfMoney(store: Store, now: Date): AgeOfMoneySummary {
   const windowDays = Math.max(1, Math.min(BUFFERING_WINDOW_DAYS, daysBetween(windowStart, today) + 1));
   let windowOutflow = 0;
   for (const transaction of store.transactions) {
+    // Manual spend entries are envelope bookkeeping: no cash left the account.
+    if (transaction.accountId === null) continue;
     if (transaction.amountMinor < 0 && transaction.date >= windowStart && transaction.date <= today) {
       windowOutflow += -transaction.amountMinor;
     }

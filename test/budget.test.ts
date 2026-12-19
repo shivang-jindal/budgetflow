@@ -14,6 +14,7 @@ import {
   readyToAssign,
   reconcileAccount,
   recordSpend,
+  renameCategory,
   requireCategory,
 } from '../src/budget.ts';
 import type { Store } from '../src/store.ts';
@@ -188,4 +189,27 @@ test('age-of-money reports null when there is no history', () => {
   assert.equal(summary.ageOfMoneyDays, null);
   assert.equal(summary.daysOfBuffering, null);
   assert.equal(summary.cashOnHandMinor, 0);
+});
+
+test('days of buffering ignores manual spend entries, which move no cash', () => {
+  const store = defaultStore();
+  addAccount(store, 'Checking', 100000, DEC_15);
+  const fun = addCategory(store, 'Fun', DEC_15);
+  recordSpend(store, fun, 5000, undefined, DEC_15);
+  const summary = ageOfMoney(store, DEC_15);
+  assert.equal(summary.cashOnHandMinor, 100000);
+  assert.equal(summary.averageDailyOutflowMinor, 0);
+  assert.equal(summary.daysOfBuffering, null);
+});
+
+test('renameCategory keeps assignments and spending attached', () => {
+  const store = seeded();
+  const groceries = requireCategory(store, 'Groceries');
+  assignAmount(store, groceries, 10000, '2026-12');
+  recordSpend(store, groceries, 2500, undefined, DEC_15);
+  const renamed = renameCategory(store, 'groceries', 'Food');
+  assert.equal(renamed.id, groceries.id);
+  assert.equal(row(store, '2026-12', 'Food')?.availableMinor, 7500);
+  assert.throws(() => renameCategory(store, 'Food', 'Rent'), /already exists/);
+  assert.throws(() => renameCategory(store, 'Food', '  '), /cannot be empty/);
 });

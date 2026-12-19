@@ -178,17 +178,21 @@ function buildIsoDate(year: number, month: number, day: number): string | null {
 
 /**
  * Dates understood: YYYY-MM-DD, YYYY/MM/DD and US-style MM/DD/YYYY or
- * MM-DD-YYYY. Slashed short dates are read month-first; pass a pre-formatted
- * CSV if your bank is day-first.
+ * MM-DD-YYYY. Slashed short dates are read month-first unless `dayFirst` is
+ * set, in which case DD/MM/YYYY (or DD-MM-YYYY) is assumed.
  */
-export function parseCsvDate(raw: string): string | null {
+export function parseCsvDate(raw: string, dayFirst = false): string | null {
   const text = raw.trim();
   let match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text);
   if (match) return buildIsoDate(Number(match[1]), Number(match[2]), Number(match[3]));
   match = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(text);
   if (match) return buildIsoDate(Number(match[1]), Number(match[2]), Number(match[3]));
   match = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(text);
-  if (match) return buildIsoDate(Number(match[3]), Number(match[1]), Number(match[2]));
+  if (match) {
+    const first = Number(match[1]);
+    const second = Number(match[2]);
+    return dayFirst ? buildIsoDate(Number(match[3]), second, first) : buildIsoDate(Number(match[3]), first, second);
+  }
   return null;
 }
 
@@ -204,7 +208,12 @@ export interface ParsedBankRows {
   skipped: number;
 }
 
-export function parseBankRows(table: CsvTable, mapping: ColumnMapping): ParsedBankRows {
+export interface ParseBankOptions {
+  /** Read slashed dates as DD/MM/YYYY instead of MM/DD/YYYY. */
+  dayFirst?: boolean;
+}
+
+export function parseBankRows(table: CsvTable, mapping: ColumnMapping, options: ParseBankOptions = {}): ParsedBankRows {
   const columnIndex = (name: string, kind: string): number => {
     const index = table.header.findIndex((cell) => cell === name);
     if (index === -1) {
@@ -250,10 +259,10 @@ export function parseBankRows(table: CsvTable, mapping: ColumnMapping): ParsedBa
       const credit = rawCredit === '' ? 0 : Math.abs(parseRowMoney(rawCredit, line, 'credit'));
       amountMinor = credit - debit;
     }
-    const date = parseCsvDate(rawDate);
+    const date = parseCsvDate(rawDate, options.dayFirst ?? false);
     if (!date) {
       throw new CsvError(
-        `Row ${line}: cannot parse date "${rawDate}". Supported: YYYY-MM-DD, YYYY/MM/DD, MM/DD/YYYY.`,
+        `Row ${line}: cannot parse date "${rawDate}". Supported: YYYY-MM-DD, YYYY/MM/DD, MM/DD/YYYY${options.dayFirst ? ', DD/MM/YYYY' : ''}.`,
       );
     }
     rows.push({ date, description: description || '(no description)', amountMinor, line });

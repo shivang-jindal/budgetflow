@@ -46,7 +46,8 @@ Commands:
   accounts list                                Show accounts and their balances
   categories add <name> [--budget <amount>] [--month <YYYY-MM>]
                                                Create a category, optionally assigning a budget
-  import <csv> [--account <name>] [--category <name>]
+  categories rename <old> <new>                Rename an envelope (its history stays attached)
+  import <csv> [--account <name>] [--category <name>] [--day-first]
                                                Import a bank CSV (repeat imports are deduped)
   assign <category> <amount> [--month <YYYY-MM>]
                                                Move money into (or out of) an envelope
@@ -62,6 +63,7 @@ Import column mapping:
   --date-col, --desc-col, --amount-col, --debit-col, --credit-col <header>
   Columns are auto-detected from common bank headers; pass these when a bank
   uses unusual names. Dates understood: YYYY-MM-DD, YYYY/MM/DD and MM/DD/YYYY.
+  --day-first reads slashed dates as DD/MM/YYYY instead.
 
 Global:
   --help, -h      Show this help
@@ -100,7 +102,7 @@ const VALUE_FLAGS = new Set([
   'credit-col',
 ]);
 
-const BOOLEAN_FLAGS = new Set(['help', 'version', 'json', 'csv']);
+const BOOLEAN_FLAGS = new Set(['help', 'version', 'json', 'csv', 'day-first']);
 
 interface Args {
   positionals: string[];
@@ -223,26 +225,37 @@ function cmdAccounts(args: Args): number {
 
 function cmdCategories(args: Args): number {
   const action = args.positionals[1];
-  if (action !== 'add') {
-    throw new UsageError(`Unknown categories action "${action ?? ''}". Use "categories add".`);
-  }
-  const name = args.positionals[2];
-  if (!name) throw new UsageError('Missing category name. Usage: budgetflow categories add <name> [--budget <amount>]');
   const home = resolveHome();
   const store = loadStore(home);
-  const category = addCategory(store, name, new Date());
-  const budgetRaw = flagValue(args, 'budget');
-  let message = `Added category "${category.name}".`;
-  if (budgetRaw !== undefined) {
-    const amount = parseMoney(budgetRaw);
-    if (amount < 0) throw new UsageError('--budget must be zero or positive.');
-    const month = resolveMonth(args);
-    assignAmount(store, category, amount, month);
-    message = `Added category "${category.name}" and assigned ${formatMoney(amount, store.currency)} for ${month}.`;
+  if (action === 'add') {
+    const name = args.positionals[2];
+    if (!name) throw new UsageError('Missing category name. Usage: budgetflow categories add <name> [--budget <amount>]');
+    const category = addCategory(store, name, new Date());
+    const budgetRaw = flagValue(args, 'budget');
+    let message = `Added category "${category.name}".`;
+    if (budgetRaw !== undefined) {
+      const amount = parseMoney(budgetRaw);
+      if (amount < 0) throw new UsageError('--budget must be zero or positive.');
+      const month = resolveMonth(args);
+      assignAmount(store, category, amount, month);
+      message = `Added category "${category.name}" and assigned ${formatMoney(amount, store.currency)} for ${month}.`;
+    }
+    saveStore(home, store);
+    console.log(message);
+    return 0;
   }
-  saveStore(home, store);
-  console.log(message);
-  return 0;
+  if (action === 'rename') {
+    const oldName = args.positionals[2];
+    const newName = args.positionals[3];
+    if (!oldName || !newName) {
+      throw new UsageError('Missing names. Usage: budgetflow categories rename <old> <new>');
+    }
+    const category = renameCategory(store, oldName, newName);
+    saveStore(home, store);
+    console.log(`Renamed category to "${category.name}". Its history stays attached.`);
+    return 0;
+  }
+  throw new UsageError(`Unknown categories action "${action ?? ''}". Use "categories add" or "categories rename".`);
 }
 
 function cmdImport(args: Args): number {
@@ -270,7 +283,7 @@ function cmdImport(args: Args): number {
     if (value !== undefined) overrides[key] = value;
   }
   const mapping = resolveMapping(table.header, overrides);
-  const parsed = parseBankRows(table, mapping);
+  const parsed = parseBankRows(table, mapping, { dayFirst: args.flags['day-first'] === true });
   const accountName = flagValue(args, 'account') ?? 'Imported';
   const categoryName = flagValue(args, 'category');
   const summary = importBankRows(store, parsed.rows, parsed.skipped, { accountName, categoryName, now: new Date() });

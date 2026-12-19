@@ -74,6 +74,13 @@ test('parseCsvDate reads ISO, slashed and dashed dates', () => {
   assert.equal(parseCsvDate('not a date'), null);
 });
 
+test('parseCsvDate can read slashed dates day-first', () => {
+  assert.equal(parseCsvDate('03/04/2026'), '2026-03-04');
+  assert.equal(parseCsvDate('03/04/2026', true), '2026-04-03');
+  assert.equal(parseCsvDate('25/12/2026'), null);
+  assert.equal(parseCsvDate('25/12/2026', true), '2026-12-25');
+});
+
 test('parseBankRows turns an amount column into signed minor units', () => {
   const table = parseCsv('Date,Description,Amount\n2026-11-01,Paycheck,"$2,500.00"\n2026-11-02,Shop,(84.23)\n');
   const parsed = parseBankRows(table, { date: 'Date', description: 'Description', amount: 'Amount' });

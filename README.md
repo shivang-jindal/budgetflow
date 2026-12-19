@@ -78,7 +78,7 @@ budgetflow import statement.csv --account Checking \
   --date-col "When" --desc-col "Who" --amount-col "How much"
 ```
 
-Dates understood: `YYYY-MM-DD`, `YYYY/MM/DD` and US-style `MM/DD/YYYY` (also `MM-DD-YYYY`). Amounts can be `84.23`, `$1,234.56`, `(84.23)` or `84.23-`.
+Dates understood: `YYYY-MM-DD`, `YYYY/MM/DD` and US-style `MM/DD/YYYY` (also `MM-DD-YYYY`). Add `--day-first` for banks that write `DD/MM/YYYY`. Amounts can be `84.23`, `$1,234.56`, `(84.23)` or `84.23-`.
 
 `--category "Groceries"` tags imported **outflows** with an envelope (created if missing), so statement spending shows up in `list`. Inflows are always left as income.
 
@@ -136,6 +136,7 @@ No overspent categories.
 | `accounts add <name> --balance <amount>` | Create an account with an opening balance |
 | `accounts list` | Balances (opening balance + imported transactions) |
 | `categories add <name> [--budget <amount>] [--month <YYYY-MM>]` | Create an envelope, optionally assigning money now |
+| `categories rename <old> <new>` | Rename an envelope; its assignments and spending stay attached |
 | `assign <category> <amount> [--month]` | Add (or subtract) from an envelope's assigned amount |
 | `spend <category> <amount> [--note]` | Record an outflow from an envelope |
 | `list [--month]` | Envelope table with ASCII usage bars |
@@ -159,7 +160,7 @@ Exit codes: `0` success, `1` findings or data errors (for example a reconciliati
 
 ## Money handling
 
-All amounts are integer minor units (cents) internally - no floating-point drift. Input accepts one or two decimal places; more than two is an error rather than a silent round. Output uses the configured currency symbol (`config --currency "€" --code EUR`), comma thousands and a dot decimal.
+All amounts are integer minor units (cents) internally - no floating-point drift. Input accepts one or two decimal places; more than two is an error rather than a silent round. Currency symbols and codes around the number are fine; a letter inside the number (`1e3`) is an error instead of being silently dropped. Output uses the configured currency symbol (`config --currency "€" --code EUR`), comma thousands and a dot decimal.
 
 ## Limits
 
@@ -171,13 +172,13 @@ budgetflow is deliberately small. It does **not**:
 - support multiple users or machines on one file - atomic writes prevent torn files, not two concurrent writers;
 - encrypt anything: the JSON file relies on filesystem permissions;
 - handle multiple currencies or zero-decimal currencies (JPY) - every amount has two minor digits;
-- track debts, goals, category renaming/deletion or account edits;
-- guess day-first slash dates - `MM/DD/YYYY` is assumed.
+- track debts, goals, category deletion or account edits;
+- detect whether a bank is day-first - `MM/DD/YYYY` is assumed unless you pass `--day-first`.
 
 ## Development
 
 ```sh
-node --test        # 68 tests, no install required
+node --test        # 72 tests, no install required
 npm install        # only needed for typechecking
 npm run typecheck  # tsc --noEmit
 ```
