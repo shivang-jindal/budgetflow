@@ -38,6 +38,14 @@ test('parseMoney rejects malformed amounts instead of guessing', () => {
   assert.throws(() => parseMoney('1.2.3'), MoneyError);
 });
 
+test('parseMoney rejects letters between digits instead of silently dropping them', () => {
+  assert.throws(() => parseMoney('1e3'), MoneyError);
+  assert.throws(() => parseMoney('1.5e3'), MoneyError);
+  // A currency prefix or suffix is still fine.
+  assert.equal(parseMoney('USD 12.00'), 1200);
+  assert.equal(parseMoney('12.00 USD'), 1200);
+});
+
 test('formatMoney groups thousands and keeps the sign', () => {
   assert.equal(formatMoney(120050, USD), '$1,200.50');
   assert.equal(formatMoney(-4210, USD), '-$42.10');

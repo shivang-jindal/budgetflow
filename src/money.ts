@@ -30,6 +30,12 @@ export function parseMoney(raw: string): number {
   if (text === '') {
     throw new MoneyError('Amount is empty. Pass a number like 1200 or 12.34.');
   }
+  // A letter or symbol wedged between digits ("1e3", "1O0") is a typo or an
+  // exponent, not a currency marker - dropping it would silently change the
+  // value, so refuse it instead.
+  if (/\d[^\d.,()+\-\s]\d/.test(text)) {
+    throw new MoneyError(`Cannot parse amount "${original}". Use a number like 1200, 1200.50 or $1,200.50.`);
+  }
   // Drop currency symbols and letters ("$", "EUR", "USD"), keep digits and separators.
   text = text.replace(/[^\d.,()+\-]/g, '');
   let negative = false;
