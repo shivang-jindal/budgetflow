@@ -1,0 +1,43 @@
+{
+  "name": "budgetflow",
+  "version": "1.0.0",
+  "description": "Zero-based envelope budgeting in your terminal - an open-source YNAB replacement with no bank sync, no accounts and no cloud.",
+  "type": "module",
+  "bin": {
+    "budgetflow": "src/cli.ts"
+  },
+  "main": "src/cli.ts",
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test",
+    "typecheck": "tsc --noEmit",
+    "start": "node src/cli.ts"
+  },
+  "keywords": [
+    "budget",
+    "budgeting",
+    "envelope",
+    "zero-based",
+    "ynab",
+    "cli",
+    "finance",
+    "typescript"
+  ],
+  "author": "Shivang Jindal",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shivang-jindal/budgetflow.git"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
+  }
+}
