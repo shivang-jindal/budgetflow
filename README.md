@@ -160,6 +160,8 @@ to stdout. `--json` and `--html` cannot be combined.
 | `age-of-money` | Age of money and days of buffering |
 | `export --csv` / `export --json` | Ledger as CSV, or the whole store as JSON |
 | `config [--currency <symbol>] [--code <code>]` | Show or change the currency |
+| `encrypt [--yes]` | Encrypt the store file at rest |
+| `decrypt [--yes]` | Convert the store file back to plain JSON |
 
 `age-of-money` prints the FIFO age of the dollars you spent, days of buffering (cash on hand / average daily outflow over the recent window), cash on hand and average daily outflow.
 
@@ -173,6 +175,28 @@ Exit codes: `0` success, `1` findings or data errors (for example a reconciliati
 - A corrupt file is reported and never overwritten - fix it or move it aside.
 - Back up with `budgetflow export --json` or by copying the file.
 
+## Encryption at rest
+
+The store is plain JSON by default. Set `NEX_BUDGETFLOW_PASSPHRASE` and it is written AES-256-GCM encrypted instead, with the key derived from the passphrase via scrypt. Reads decrypt transparently; every command works the same.
+
+```sh
+export NEX_BUDGETFLOW_PASSPHRASE="a long passphrase"
+budgetflow encrypt --yes    # convert the existing file; the original is kept as budgetflow.json.bak
+budgetflow list             # reads and writes encrypted data from here on
+
+budgetflow decrypt --yes    # convert back to plain JSON
+```
+
+Encrypted files start with a `NEXENC1` header, so they are recognisable and never parsed as JSON. A wrong passphrase or a modified file fails the GCM authentication check and the command errors out - it never falls back to reading the file as plaintext. `encrypt` and `decrypt` ask for confirmation (unless `--yes`), keep the original as `.bak` and never delete or overwrite an existing `.bak`.
+
+Honest limits:
+
+- It protects a stolen file (a backup, a synced folder, a copied disk). It does not protect a compromised machine: while a command runs, the passphrase and the decrypted budget are in memory.
+- The passphrase is not stored anywhere. Lose it and the data is gone - there is no recovery.
+- File size and modification times are still visible.
+- The `.bak` left by `encrypt` holds the plaintext original; delete it once the conversion is verified.
+- Exports (`export --json`, `report --html --out`) are written in plaintext by design - they are explicit dumps, not the store.
+
 ## Money handling
 
 All amounts are integer minor units (cents) internally - no floating-point drift. Input accepts one or two decimal places; more than two is an error rather than a silent round. Currency symbols and codes around the number are fine; a letter inside the number (`1e3`) is an error instead of being silently dropped. Output uses the configured currency symbol (`config --currency "€" --code EUR`), comma thousands and a dot decimal.
@@ -185,7 +209,7 @@ budgetflow is deliberately small. It does **not**:
 - merge cash flow and envelopes into one ledger: imported statement rows feed account balances and the report's cash flow, while `spend` entries feed envelopes. Use `import --category` for statement outflows you want in an envelope, and do not record both for the same purchase;
 - fuzzy-match duplicates: dedupe is exact on `(date, amount, normalized description)` per account, so two genuinely identical purchases on the same day collapse, and a bank that reformats a description can re-add a row;
 - support multiple users or machines on one file - atomic writes prevent torn files, not two concurrent writers;
-- encrypt anything: the JSON file relies on filesystem permissions;
+- encrypt anything by default: the JSON file relies on filesystem permissions unless you set `NEX_BUDGETFLOW_PASSPHRASE` (see above);
 - handle multiple currencies or zero-decimal currencies (JPY) - every amount has two minor digits;
 - track debts, goals, category deletion or account edits;
 - detect whether a bank is day-first - `MM/DD/YYYY` is assumed unless you pass `--day-first`.
@@ -193,12 +217,12 @@ budgetflow is deliberately small. It does **not**:
 ## Development
 
 ```sh
-node --test        # 72 tests, no install required
+node --test        # the full suite, no install required
 npm install        # only needed for typechecking
 npm run typecheck  # tsc --noEmit
 ```
 
-Source layout: `src/cli.ts` (flags and dispatch), `src/budget.ts` (domain logic), `src/csv.ts` (bank CSV parsing), `src/store.ts` (atomic JSON store), `src/money.ts`, `src/dates.ts`, `src/export.ts`, `src/render.ts`. Tests live in `test/` with CSV fixtures under `test/fixtures/`.
+Source layout: `src/cli.ts` (flags and dispatch), `src/budget.ts` (domain logic), `src/csv.ts` (bank CSV parsing), `src/store.ts` (atomic JSON store, encryption at rest), `src/crypto.ts` (AES-256-GCM + scrypt), `src/passphrase.ts`, `src/money.ts`, `src/dates.ts`, `src/export.ts`, `src/render.ts`. Tests live in `test/` with CSV fixtures under `test/fixtures/`.
 
 ## License
 
