@@ -2,6 +2,9 @@
  * The local JSON store. One file under BUDGETFLOW_HOME, written atomically
  * (temp file + fsync + rename) and tagged with a schema version so a newer
  * file is never silently mangled by an older CLI.
+ *
+ * With a passphrase configured the file is encrypted at rest (AES-256-GCM)
+ * and read back transparently. Without one it stays plain JSON.
  */
 
 import fs from 'node:fs';
@@ -10,9 +13,76 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Currency } from './money.ts';
 import { DEFAULT_CURRENCY } from './money.ts';
+import { decryptBytes, encryptBytes, isEncrypted } from './crypto.ts';
+import { PASSPHRASE_ENV } from './passphrase.ts';
 
 export const SCHEMA_VERSION = 1;
 export const STORE_FILENAME = 'budgetflow.json';
+
+/** Encryption settings for this process. */
+export interface StorageOptions {
+  /** Encrypt every write and decrypt every read when set. */
+  passphrase?: string;
+  /** Ask for a passphrase on a terminal when one is needed. */
+  prompt?: (question: string) => string;
+  stdinIsTTY?: boolean;
+}
+
+/** What a conversion did to the store file. */
+export type Conversion = 'converted' | 'already' | 'missing';
+
+let storage: StorageOptions = {};
+
+/** Configure encryption once per process (the CLI does it in run(); tests reset it). */
+export function configureStorage(options: StorageOptions): void {
+  storage = options;
+}
+
+/** Whether writes are encrypted at rest. */
+export function storageEncrypted(): boolean {
+  return storage.passphrase !== undefined;
+}
+
+/**
+ * The passphrase to use, asking on a terminal when none is configured.
+ * Throws rather than guessing when there is no way to ask.
+ */
+export function requirePassphrase(): string {
+  if (storage.passphrase !== undefined) return storage.passphrase;
+  if (storage.prompt !== undefined && storage.stdinIsTTY) {
+    const answer = storage.prompt('passphrase: ');
+    if (answer.length > 0) {
+      storage = { ...storage, passphrase: answer };
+      return answer;
+    }
+  }
+  throw new StoreError(
+    `no passphrase: set ${PASSPHRASE_ENV}${storage.stdinIsTTY ? ' or type one at the prompt' : ''}`,
+  );
+}
+
+/** Decode the store file, failing closed on encryption errors. */
+function decodeStore(data: Buffer, file: string): string {
+  if (!isEncrypted(data)) {
+    if (storage.passphrase !== undefined) {
+      throw new StoreError(
+        `${file} is not encrypted but ${PASSPHRASE_ENV} is set. Run "budgetflow encrypt" first, or unset it.`,
+      );
+    }
+    return data.toString('utf8');
+  }
+  try {
+    return decryptBytes(data, requirePassphrase()).toString('utf8');
+  } catch (error) {
+    throw new StoreError(`${file}: ${messageOf(error)}`);
+  }
+}
+
+/** Encode the store file, encrypting when a passphrase is configured. */
+function encodeStore(text: string): Buffer {
+  if (storage.passphrase === undefined) return Buffer.from(text, 'utf8');
+  return encryptBytes(Buffer.from(text, 'utf8'), storage.passphrase);
+}
 
 export interface Account {
   id: string;
@@ -87,9 +157,9 @@ export function storePath(home: string): string {
 
 export function loadStore(home: string): Store {
   const file = storePath(home);
-  let text: string;
+  let data: Buffer;
   try {
-    text = fs.readFileSync(file, 'utf8');
+    data = fs.readFileSync(file);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return defaultStore();
@@ -98,6 +168,7 @@ export function loadStore(home: string): Store {
       `Could not read ${file}: ${messageOf(error)}. Check that BUDGETFLOW_HOME points at a readable folder.`,
     );
   }
+  const text = decodeStore(data, file);
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -145,10 +216,56 @@ function validateStore(value: unknown, file: string): Store {
 }
 
 export function saveStore(home: string, store: Store): void {
+  writeStoreFile(home, encodeStore(`${JSON.stringify(store, null, 2)}\n`));
+}
+
+/**
+ * Convert the store file to or from encrypted form, keeping the original as
+ * <file>.bak. Never overwrites an existing backup - it is never deleted.
+ */
+export function convertStore(home: string, direction: 'encrypt' | 'decrypt'): Conversion {
+  const file = storePath(home);
+  let data: Buffer;
+  try {
+    data = fs.readFileSync(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'missing';
+    throw new StoreError(`Could not read ${file}: ${messageOf(error)}.`);
+  }
+  const encrypted = isEncrypted(data);
+  if ((direction === 'encrypt') === encrypted) return 'already';
+
+  let contents: Buffer;
+  if (direction === 'encrypt') {
+    contents = encryptBytes(data, requirePassphrase());
+  } else {
+    try {
+      contents = decryptBytes(data, requirePassphrase());
+    } catch (error) {
+      throw new StoreError(`${file}: ${messageOf(error)}`);
+    }
+  }
+
+  const backup = `${file}.bak`;
+  if (fs.existsSync(backup)) {
+    throw new StoreError(`Backup already exists: ${backup}. Move it away first - it is never deleted automatically.`);
+  }
+  fs.renameSync(file, backup);
+  try {
+    writeStoreFile(home, contents);
+  } catch (error) {
+    // Put the original back rather than leaving it only in the .bak.
+    fs.renameSync(backup, file);
+    throw error;
+  }
+  return 'converted';
+}
+
+/** Atomic write of already-encoded store bytes (temp file + fsync + rename). */
+function writeStoreFile(home: string, data: Buffer): void {
   fs.mkdirSync(home, { recursive: true });
   const file = storePath(home);
   const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  const data = `${JSON.stringify(store, null, 2)}\n`;
   let fd: number | undefined;
   try {
     fd = fs.openSync(tmp, 'wx');
