@@ -37,7 +37,7 @@
     "url": "https://github.com/shivang-jindal/budgetflow.git"
   },
   "devDependencies": {
-    "@types/node": "^24.19.5",
+    "@types/node": "^26.6.12",
     "typescript": "^7.1.2"
   }
 }
