@@ -28,8 +28,18 @@ import { currentMonth, isValidMonth } from './dates.ts';
 import { exportCsv, exportJson } from './export.ts';
 import { MoneyError, formatMoney, formatSignedMoney, parseMoney } from './money.ts';
 import { renderReportHtml } from './report-html.ts';
-import { StoreError, loadStore, resolveHome, saveStore } from './store.ts';
+import {
+  StoreError,
+  configureStorage,
+  convertStore,
+  loadStore,
+  requirePassphrase,
+  resolveHome,
+  saveStore,
+  storePath,
+} from './store.ts';
 import { renderEnvelopeTable, renderReport } from './render.ts';
+import { confirm, PASSPHRASE_ENV, promptPassphrase } from './passphrase.ts';
 
 class UsageError extends Error {
   constructor(message: string) {
@@ -61,6 +71,8 @@ Commands:
   age-of-money                                 Age of money and days of buffering
   export --csv | --json                        Dump the ledger for backup or spreadsheets
   config [--currency <symbol>] [--code <code>] Show or change currency settings
+  encrypt [--yes]                              Encrypt the store file at rest
+  decrypt [--yes]                              Convert the store file back to plain JSON
 
 Import column mapping:
   --date-col, --desc-col, --amount-col, --debit-col, --credit-col <header>
@@ -74,7 +86,9 @@ Global:
 
 Storage:
   Data lives in BUDGETFLOW_HOME (default: ~/.budgetflow) as one JSON file,
-  written atomically with a schema version.
+  written atomically with a schema version. Set NEX_BUDGETFLOW_PASSPHRASE to
+  encrypt that file at rest (AES-256-GCM); encrypt/decrypt convert an existing
+  file and keep the original as <file>.bak.
 
 Exit codes:
   0 success   1 findings (e.g. a reconciliation difference)   2 usage error
@@ -106,7 +120,7 @@ const VALUE_FLAGS = new Set([
   'credit-col',
 ]);
 
-const BOOLEAN_FLAGS = new Set(['help', 'version', 'json', 'csv', 'html', 'day-first']);
+const BOOLEAN_FLAGS = new Set(['help', 'version', 'json', 'csv', 'html', 'day-first', 'yes']);
 
 interface Args {
   positionals: string[];
@@ -445,7 +459,37 @@ function cmdConfig(args: Args): number {
   return 0;
 }
 
-export function run(argv: string[]): number {
+function cmdConvert(args: Args, direction: 'encrypt' | 'decrypt'): number {
+  const home = resolveHome();
+  const file = storePath(home);
+  // Resolve the passphrase first: no point asking for confirmation without a key.
+  requirePassphrase();
+  const verb = direction === 'encrypt' ? 'Encrypt' : 'Decrypt';
+  if (
+    args.flags.yes !== true &&
+    !(process.stdin.isTTY && confirm(`${verb} ${file}? The original is kept as ${file}.bak. [y/N] `))
+  ) {
+    throw new UsageError('Aborted, nothing changed (pass --yes to convert without confirmation).');
+  }
+  const result = convertStore(home, direction);
+  if (result === 'missing') {
+    console.log('No store file yet; nothing to convert.');
+    return 0;
+  }
+  if (result === 'already') {
+    console.log(direction === 'encrypt' ? 'The store is already encrypted.' : 'The store is already plain JSON.');
+    return 0;
+  }
+  console.log(`${direction === 'encrypt' ? 'Encrypted' : 'Decrypted'} ${file} (original kept as ${file}.bak).`);
+  return 0;
+}
+
+export function run(argv: string[], env: NodeJS.ProcessEnv = process.env): number {
+  configureStorage({
+    passphrase: env[PASSPHRASE_ENV]?.trim() || undefined,
+    prompt: promptPassphrase,
+    stdinIsTTY: Boolean(process.stdin.isTTY),
+  });
   try {
     const args = parseArgs(argv);
     if (args.flags.version === true) {
@@ -483,6 +527,10 @@ export function run(argv: string[]): number {
         return cmdExport(args);
       case 'config':
         return cmdConfig(args);
+      case 'encrypt':
+        return cmdConvert(args, 'encrypt');
+      case 'decrypt':
+        return cmdConvert(args, 'decrypt');
       default:
         throw new UsageError(`Unknown command "${command}". Run "budgetflow --help" for the command list.`);
     }
