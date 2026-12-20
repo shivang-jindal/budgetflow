@@ -5,7 +5,7 @@
  * them and turns errors into exit codes (0 ok, 1 findings, 2 usage error).
  */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import {
   BudgetError,
   accountBalance,
@@ -26,6 +26,7 @@ import { CsvError, parseBankRows, parseCsv, resolveMapping } from './csv.ts';
 import { currentMonth, isValidMonth } from './dates.ts';
 import { exportCsv, exportJson } from './export.ts';
 import { MoneyError, formatMoney, formatSignedMoney, parseMoney } from './money.ts';
+import { renderReportHtml } from './report-html.ts';
 import { StoreError, loadStore, resolveHome, saveStore } from './store.ts';
 import { renderEnvelopeTable, renderReport } from './render.ts';
 
@@ -53,7 +54,8 @@ Commands:
                                                Move money into (or out of) an envelope
   spend <category> <amount> [--note <text>]     Record an outflow from an envelope
   list [--month <YYYY-MM>]                      Envelope table: assigned / spent / available
-  report [--month <YYYY-MM>] [--json]           Income, outflows, overspent categories, savings rate
+  report [--month <YYYY-MM>] [--json | --html [--out <file>]]
+                                               Income, outflows, overspent categories, savings rate
   reconcile <account> --balance <amount>        Compare the ledger with a statement balance
   age-of-money                                 Age of money and days of buffering
   export --csv | --json                        Dump the ledger for backup or spreadsheets
@@ -95,6 +97,7 @@ const VALUE_FLAGS = new Set([
   'category',
   'currency',
   'code',
+  'out',
   'date-col',
   'desc-col',
   'amount-col',
@@ -102,7 +105,7 @@ const VALUE_FLAGS = new Set([
   'credit-col',
 ]);
 
-const BOOLEAN_FLAGS = new Set(['help', 'version', 'json', 'csv', 'day-first']);
+const BOOLEAN_FLAGS = new Set(['help', 'version', 'json', 'csv', 'html', 'day-first']);
 
 interface Args {
   positionals: string[];
@@ -346,8 +349,21 @@ function cmdReport(args: Args): number {
   const month = resolveMonth(args);
   const store = loadStore(resolveHome());
   const report = monthlyReport(store, month);
-  if (args.flags.json === true) {
+  const wantsJson = args.flags.json === true;
+  const wantsHtml = args.flags.html === true;
+  if (wantsJson && wantsHtml) throw new UsageError('Choose one of --json or --html.');
+  if (wantsJson) {
+    if (flagValue(args, 'out') !== undefined) throw new UsageError('--out only applies to --html.');
     console.log(JSON.stringify(report, null, 2));
+  } else if (wantsHtml) {
+    const html = renderReportHtml(report, store.currency);
+    const out = flagValue(args, 'out');
+    if (out === undefined || out === '-') {
+      process.stdout.write(html);
+    } else {
+      writeFileSync(out, html);
+      console.log(`Wrote HTML report for ${month} to ${out}.`);
+    }
   } else {
     console.log(renderReport(report, store.currency));
   }

@@ -129,6 +129,21 @@ No overspent categories.
 
 `--json` prints the same data with integer minor units for scripting. Savings rate is `(income - outflows) / income` for the month, or `n/a` when there was no income.
 
+### HTML dashboard
+
+`--html` renders the same report as one standalone HTML file: summary cards, an
+envelope table with usage bars, and overspent categories highlighted. Inline
+CSS only - no scripts, no external assets - so it opens offline, can be
+emailed, and prints cleanly to PDF.
+
+```sh
+budgetflow report --month 2026-12 --html --out report.html
+budgetflow report --html            # print the document to stdout
+```
+
+`--out` writes the file (and prints a one-line confirmation); `--out -` prints
+to stdout. `--json` and `--html` cannot be combined.
+
 ## Other commands
 
 | Command | What it does |
@@ -140,7 +155,7 @@ No overspent categories.
 | `assign <category> <amount> [--month]` | Add (or subtract) from an envelope's assigned amount |
 | `spend <category> <amount> [--note]` | Record an outflow from an envelope |
 | `list [--month]` | Envelope table with ASCII usage bars |
-| `report [--month] [--json]` | Income, outflows, overspent envelopes, savings rate |
+| `report [--month] [--json | --html [--out <file>]]` | Income, outflows, overspent envelopes, savings rate (HTML dashboard with `--html`) |
 | `reconcile <account> --balance <amount>` | Compare the ledger with a statement |
 | `age-of-money` | Age of money and days of buffering |
 | `export --csv` / `export --json` | Ledger as CSV, or the whole store as JSON |
