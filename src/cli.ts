@@ -19,6 +19,7 @@ import {
   readyToAssign,
   reconcileAccount,
   recordSpend,
+  renameCategory,
   requireCategory,
 } from './budget.ts';
 import type { ColumnOverrides } from './csv.ts';
